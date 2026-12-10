@@ -148,6 +148,15 @@ func refreshPregnancy(p *model.Patient) {
 	p.Trimester = &tri
 }
 
+// refreshPatients recalculates the derived pregnancy fields for every record
+// before responding. pregnancy_days / trimester / hpl are stored columns, so
+// a record seeded months ago would otherwise report a stale gestational age.
+func refreshPatients(list []model.Patient) {
+	for i := range list {
+		refreshPregnancy(&list[i])
+	}
+}
+
 // userInfoFor builds the login/me payload, resolving patient_id for pasien accounts.
 func (h *Handlers) userInfoFor(user *model.User) model.UserInfo {
 	info := model.UserInfo{
@@ -274,6 +283,7 @@ func (h *Handlers) ListPasien(c *fiber.Ctx) error {
 				"items": []model.Patient{}, "page": 1, "limit": 1, "total_count": 0, "total_pages": 0,
 			}})
 		}
+		refreshPregnancy(p)
 		return c.JSON(model.ApiResponse{Success: true, Message: "ok", Data: map[string]any{
 			"items": []model.Patient{*p}, "page": 1, "limit": 1, "total_count": 1, "total_pages": 1,
 		}})
@@ -298,6 +308,7 @@ func (h *Handlers) ListPasien(c *fiber.Ctx) error {
 	q.Count(&total)
 	offset := (page - 1) * limit
 	q.Order("created_at DESC").Offset(offset).Limit(limit).Find(&items)
+	refreshPatients(items)
 
 	tp := int(total) / limit
 	if int(total)%limit != 0 {

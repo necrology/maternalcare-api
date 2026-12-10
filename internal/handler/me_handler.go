@@ -39,5 +39,6 @@ func (h *Handlers) GetPasien(c *fiber.Ctx) error {
 	if err := h.db.First(&p, id).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(model.ApiResponse{Success: false, Message: "pasien tidak ditemukan"})
 	}
+	refreshPregnancy(&p)
 	return c.JSON(model.ApiResponse{Success: true, Message: "ok", Data: p})
 }

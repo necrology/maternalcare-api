@@ -64,6 +64,21 @@ func EnsureRoleSchema(db *gorm.DB) error {
 		 WHERE u.email = 'dewi@maternalcare.local'
 		   AND p.nik = '3201010101010001'
 		   AND p.user_id IS NULL`,
+		// Keep the demo pregnancy clinically plausible: if the seeded LMP is
+		// already past term, roll it forward so the app shows a live pregnancy
+		// instead of an impossible 100+ week gestation.
+		`UPDATE patients
+		    SET lmp_date = CURRENT_DATE - INTERVAL '203 days'
+		  WHERE nik = '3201010101010001'
+		    AND lmp_date < CURRENT_DATE - INTERVAL '280 days'`,
+		// Fill the demo patient's empty profile fields (shown on the Android
+		// "Data Diri" tab) without overwriting real edits.
+		`UPDATE patients SET
+		    address           = COALESCE(NULLIF(address, ''), 'Jl. Melati No. 12, Kec. Sukajadi, Bandung'),
+		    emergency_contact = COALESCE(NULLIF(emergency_contact, ''), 'Budi Kartika (Suami)'),
+		    emergency_phone   = COALESCE(NULLIF(emergency_phone, ''), '081298765432'),
+		    blood_type        = COALESCE(NULLIF(blood_type, ''), 'O')
+		  WHERE nik = '3201010101010001'`,
 	}
 	for _, s := range stmts {
 		if err := db.Exec(s).Error; err != nil {
