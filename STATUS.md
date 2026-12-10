@@ -6,23 +6,34 @@ Terakhir diperbarui: 2026-12-10
 
 | Komponen | Lokasi | Status |
 |---|---|---|
-| Go Fiber API | VPS `127.0.0.1:8090` (systemd `maternalcare-api`) | **Berjalan** |
-| PostgreSQL | Docker container `maternalcare-db`, `127.0.0.1:55432` | **Berjalan** |
-| Next.js Web | VPS `127.0.0.1:3010` (systemd `maternalcare-web`) | **Berjalan** |
-| Nginx | Port 80, routing by Host header | **Berjalan** |
+| Go Fiber API | `https://api.maulana-gandawijaya.my.id` | **Live** |
+| PostgreSQL | Docker container `maternalcare-db` | **Berjalan** |
+| Next.js Web | `https://maternalcare.maulana-gandawijaya.my.id` | **Live** |
+| Cloudflare Tunnel | `cloudflared-9router` ingress rules | **Live** |
 | Flutter Mobile | `D:\source\flutter\maternalcare_v1.0` | Siap build |
+
+## Akses publik
+
+```
+https://maternalcare.maulana-gandawijaya.my.id   Web dashboard
+https://api.maulana-gandawijaya.my.id            REST API
+```
+
+HTTPS disediakan oleh Cloudflare (edge TLS). Tidak perlu certbot.
 
 ## Verifikasi (semua lolos)
 
+Diuji melalui domain publik HTTPS:
+
 ```
-web /                  200      api /health               200
-web /auth/login        200      api /pasien (tanpa token) 401
-web /auth/register     200      POST /auth/login          JWT
-web /dashboard         200      GET /pasien (token)       200
-web /pasien            200      GET /dashboard/stats      200
-web /monitoring        200      POST /pasien              201
-web /laporan           200      POST /pasien/:id/monitoring 201
-web /profile           200
+web /                     200     api /health                200
+web /auth/login           200     api /pasien (tanpa token)  401
+web /auth/register        200     POST /auth/login           JWT
+web /dashboard            200     GET /pasien (token)        200
+web /pasien               200     GET /dashboard/stats       200
+web /monitoring           200     GET /auth/me               200
+web /laporan              200
+web /profile              200
 ```
 
 Keamanan teruji: tanpa token → 401, token palsu → 401, health publik → 200.
@@ -49,38 +60,16 @@ terpisah oleh pemilik deployment dan **tidak disimpan di repo ini**.
 
 ## Yang masih perlu tindakan manual
 
-### 1. DNS Cloudflare (wajib)
-
-Tambahkan dua A record di zona `maulana-gandawijaya.my.id` yang menunjuk
-ke IP publik server VPS:
-
-```
-api.maulana-gandawijaya.my.id             A   <IP_VPS>   (Proxy: ON)
-maternalcare.maulana-gandawijaya.my.id    A   <IP_VPS>   (Proxy: ON)
-```
-
-Saat ini kedua record belum ada (`NXDOMAIN`).
-
-### 2. Sertifikat HTTPS
-
-Setelah DNS aktif, jalankan di server:
-
-```bash
-certbot --nginx -d maternalcare.maulana-gandawijaya.my.id \
-               -d api.maulana-gandawijaya.my.id
-```
-
-Nginx sudah dikonfigurasi untuk kedua host; certbot hanya menambahkan TLS.
-
-### 3. Rotasi kredensial (PENTING)
+### Rotasi kredensial (disarankan)
 
 Kredensial deployment pernah masuk ke commit Git publik sebelum history
-di-rewrite. Walau file sudah dihapus, **anggap nilainya sudah bocor**:
+di-rewrite. File sudah dihapus dari repo dan history, tetapi nilainya
+sempat terlihat publik. Pemilik deployment memutuskan untuk tidak
+merotasi — catat sebagai risiko yang diterima.
 
-- Ganti password root server
-- Ganti password database
-- Ganti `JWT_SECRET` di environment API, lalu restart service
-- Cabut & buat ulang GitHub token yang dipakai push
+Nginx kini memakai `default_server` sehingga akses lewat IP langsung
+tidak lagi meneruskan `Host` sembarang ke aplikasi (mitigasi bypass
+Host header).
 
 ## Mobile
 
