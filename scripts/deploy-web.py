@@ -42,6 +42,20 @@ def main() -> None:
         sys.exit('missing .next/standalone — run `npm run build` first')
 
     print('[1] Packaging standalone bundle')
+    # Next.js standalone output does not include static assets or public/;
+    # both must be copied in before packaging.
+    import shutil
+    src_static = os.path.join(WEB_DIR, '.next', 'static')
+    dst_static = os.path.join(standalone, '.next', 'static')
+    if os.path.isdir(src_static):
+        shutil.rmtree(dst_static, ignore_errors=True)
+        shutil.copytree(src_static, dst_static)
+    src_public = os.path.join(WEB_DIR, 'public')
+    dst_public = os.path.join(standalone, 'public')
+    if os.path.isdir(src_public):
+        shutil.rmtree(dst_public, ignore_errors=True)
+        shutil.copytree(src_public, dst_public)
+
     tarball = os.path.join(WEB_DIR, 'web-standalone.tar.gz')
     with tarfile.open(tarball, 'w:gz') as tar:
         tar.add(standalone, arcname='web')
