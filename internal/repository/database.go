@@ -46,6 +46,33 @@ func AutoMigrate(db *gorm.DB) error {
 	)
 }
 
+// EnsureRoleSchema applies the idempotent changes AutoMigrate cannot express:
+// the patient→user link and the pasien role on the users table.
+func EnsureRoleSchema(db *gorm.DB) error {
+	stmts := []string{
+		`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check`,
+		`COMMENT ON COLUMN users.role IS 'admin | dokter | bidan | pasien'`,
+		`CREATE INDEX IF NOT EXISTS idx_patients_user_id ON patients(user_id)`,
+		// Seed a demo patient account (Dewi Kartika Sari) with a known password.
+		`INSERT INTO users (username, email, password_hash, full_name, role)
+		 VALUES ('dewi', 'dewi@maternalcare.local',
+		         '$2b$12$8peYQ7yH8VLDynrbxEDVvuyqclA0E1XEI0TT04Ex/htT/kykAKuJq',
+		         'Ny. Dewi Kartika Sari', 'pasien')
+		 ON CONFLICT (email) DO NOTHING`,
+		`UPDATE patients p SET user_id = u.id
+		 FROM users u
+		 WHERE u.email = 'dewi@maternalcare.local'
+		   AND p.nik = '3201010101010001'
+		   AND p.user_id IS NULL`,
+	}
+	for _, s := range stmts {
+		if err := db.Exec(s).Error; err != nil {
+			return fmt.Errorf("role schema: %w", err)
+		}
+	}
+	return nil
+}
+
 // Close wraps the underlying *sql.DB Close.
 func Close(db *gorm.DB) error {
 	sqlDB, err := db.DB()

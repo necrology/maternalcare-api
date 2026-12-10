@@ -21,6 +21,7 @@ func (User) TableName() string { return "users" }
 
 type Patient struct {
 	ID               int64      `json:"id" gorm:"primaryKey;autoIncrement"`
+	UserID           *int64     `json:"user_id,omitempty" gorm:"column:user_id;index"`
 	NIK              string     `json:"nik" gorm:"column:nik;uniqueIndex;size:16;not null"`
 	FullName         string     `json:"full_name" gorm:"column:full_name;size:150;not null"`
 	BirthDate        time.Time  `json:"birth_date" gorm:"column:birth_date"`
@@ -61,7 +62,6 @@ type MonitoringANC struct {
 	DJJ              *int16     `json:"djj" gorm:"column:djj"`
 	RBU              string     `json:"rbu" gorm:"column:rbu;size:10"`
 	HbLevel          *float32   `json:"hb_level" gorm:"column:hb_level"`
-	FetalHeartRate   *int16     `json:"fetal_heart_rate" gorm:"column:djj"`
 	VaccinationTT    bool       `json:"vaccination_tt" gorm:"column:vaccination_tt"`
 	TetanusToxoidDone bool      `json:"tetanus_toxoid_done" gorm:"column:tetanus_toxoid_done"`
 	Fever            bool       `json:"fever" gorm:"column:fever"`
@@ -77,6 +77,15 @@ type MonitoringANC struct {
 
 func (MonitoringANC) TableName() string { return "monitoring_ancs" }
 
+// MonitoringView decorates a monitoring record with the server-computed
+// obstetric triage result so both clients consume the same clinical logic.
+type MonitoringView struct {
+	MonitoringANC
+	Status  string   `json:"status"`
+	Reasons []string `json:"reasons"`
+	MAP     float64  `json:"map"`
+}
+
 // ===================== REQUEST DTOs =====================
 
 type RegisterRequest struct {
@@ -85,6 +94,18 @@ type RegisterRequest struct {
 	Password string `json:"password"`
 	FullName string `json:"full_name"`
 	Role     string `json:"role"`
+
+	// Optional patient fields, used when Role == "pasien".
+	NIK              string `json:"nik"`
+	BirthDate        string `json:"birth_date"`
+	Phone            string `json:"phone"`
+	Address          string `json:"address"`
+	EmergencyContact string `json:"emergency_contact"`
+	EmergencyPhone   string `json:"emergency_phone"`
+	Gravida          int16  `json:"gravida"`
+	Para             int16  `json:"para"`
+	BloodType        string `json:"blood_type"`
+	LMPDate          string `json:"lmp_date"`
 }
 
 type LoginRequest struct {
@@ -98,11 +119,12 @@ type LoginResponse struct {
 }
 
 type UserInfo struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	Email    string `json:"email"`
-	Role     string `json:"role"`
-	IsActive bool   `json:"is_active"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Email     string `json:"email"`
+	Role      string `json:"role"`
+	IsActive  bool   `json:"is_active"`
+	PatientID *int64 `json:"patient_id,omitempty"`
 }
 
 type CreatePatientRequest struct {
@@ -151,7 +173,6 @@ type CreateANCVisitRequest struct {
 	DJJ               *int16  `json:"djj"`
 	RBU               string  `json:"rbu"`
 	HbLevel           float32 `json:"hb_level"`
-	FetalHeartRate    int16   `json:"fetal_heart_rate"`
 	VaccinationTT     bool    `json:"vaccination_tt"`
 	TetanusToxoidDone bool    `json:"tetanus_toxoid_done"`
 	Fever             bool    `json:"fever"`
@@ -176,7 +197,6 @@ type UpdateANCVisitRequest struct {
 	DJJ               *int16   `json:"djj"`
 	RBU               *string  `json:"rbu"`
 	HbLevel           *float32 `json:"hb_level"`
-	FetalHeartRate    *int16   `json:"fetal_heart_rate"`
 	VaccinationTT     *bool    `json:"vaccination_tt"`
 	TetanusToxoidDone *bool    `json:"tetanus_toxoid_done"`
 	Fever             *bool    `json:"fever"`

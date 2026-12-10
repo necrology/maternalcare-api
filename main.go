@@ -27,6 +27,15 @@ func main() {
 	}
 	defer func() { sqlDB, _ := db.DB(); if sqlDB!=nil { sqlDB.Close() } }()
 
+	// Idempotent schema upkeep: add new columns/links for the patient-app
+	// role model without needing a manual psql run on deploy.
+	if err := repository.AutoMigrate(db); err != nil {
+		log.Printf("⚠️  AutoMigrate: %v", err)
+	}
+	if err := repository.EnsureRoleSchema(db); err != nil {
+		log.Printf("⚠️  EnsureRoleSchema: %v", err)
+	}
+
 	h := handler.New(db, cfg.JWTSecret, cfg.JWTExpireHours)
 
 	app := fiber.New(fiber.Config{
@@ -65,6 +74,7 @@ func main() {
 	api.Use(h.RequireAuth)
 	api.Get("/auth/me", h.Me)
 	api.Get("/dashboard/stats", h.DashboardStats)
+	api.Get("/monitoring/overview", h.MonitoringOverview)
 	api.Get("/pasien", h.ListPasien)
 	api.Post("/pasien", h.CreatePasien)
 	api.Get("/pasien/:id", h.GetPasien)

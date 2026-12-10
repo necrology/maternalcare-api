@@ -21,13 +21,15 @@ CREATE TABLE IF NOT EXISTS users (
     updated_at    TIMESTAMPTZ   DEFAULT NOW()
 );
 
-COMMENT ON COLUMN users.role IS 'admin | bidan | dokter';
+COMMENT ON COLUMN users.role IS 'admin | dokter | bidan | pasien';
+COMMENT ON COLUMN patients.user_id IS 'Akun login pasien (role=pasien) pemilik data ini';
 
 -- --------------------------------------------------------
 -- PATIENTS: Data ibu hamil
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS patients (
     id                BIGSERIAL PRIMARY KEY,
+    user_id           BIGINT         REFERENCES users(id) ON DELETE SET NULL,
     nik               VARCHAR(16)    UNIQUE NOT NULL,
     full_name         VARCHAR(150)   NOT NULL,
     birth_date        DATE,
