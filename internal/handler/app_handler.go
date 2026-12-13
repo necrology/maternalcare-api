@@ -67,6 +67,11 @@ func hashPassword(password string) (string, error) {
 	return string(bytes), nil
 }
 
+// checkPassword reports whether plaintext matches a stored bcrypt hash.
+func checkPassword(hash, plaintext string) bool {
+	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(plaintext)) == nil
+}
+
 // isStaff reports whether the role may manage every patient.
 func isStaff(role string) bool {
 	return role == "admin" || role == "dokter" || role == "bidan"

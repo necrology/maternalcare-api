@@ -73,6 +73,8 @@ func main() {
 	// Protected: everything below requires a valid Bearer token
 	api.Use(h.RequireAuth)
 	api.Get("/auth/me", h.Me)
+	// Self-service password change (requires the current password).
+	api.Put("/auth/password", h.ChangeOwnPassword)
 	api.Get("/dashboard/stats", h.DashboardStats)
 	api.Get("/monitoring/overview", h.MonitoringOverview)
 	api.Get("/pasien", h.ListPasien)
@@ -80,6 +82,8 @@ func main() {
 	api.Get("/pasien/:id", h.GetPasien)
 	api.Put("/pasien/:id", h.UpdatePasien)
 	api.Delete("/pasien/:id", h.DeletePasien)
+	// Staff-only: issue a one-time temporary password for a patient account.
+	api.Post("/pasien/:id/reset-password", h.ResetPatientPassword)
 	api.Get("/pasien/:id/monitoring", h.GetMonitoringANC)
 	api.Post("/pasien/:id/monitoring", h.CreateMonitoringANC)
 
