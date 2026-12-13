@@ -1,6 +1,9 @@
 package handler
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"net/http"
 	"sort"
 	"strconv"
@@ -67,6 +70,37 @@ func hashPassword(password string) (string, error) {
 // isStaff reports whether the role may manage every patient.
 func isStaff(role string) bool {
 	return role == "admin" || role == "dokter" || role == "bidan"
+}
+
+// generatedNIK builds a placeholder NIK for patients who register without one.
+//
+// The column is unique and at most 16 characters. A nanosecond timestamp could
+// collide with a concurrent registration, so this uses random bytes instead and
+// retries are left to the caller, which reports a conflict rather than silently
+// creating a duplicate identity.
+func generatedNIK() string {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		// Fall back to time only if the system RNG is unavailable.
+		return "PX" + strconv.FormatInt(time.Now().UnixNano()%1e14, 10)
+	}
+	return "PX" + hex.EncodeToString(b[:]) // 2 + 12 = 14 characters
+}
+
+// isUniqueViolation reports whether err is a duplicate-key error. Both the
+// Postgres driver used in production and the sqlite driver used in tests
+// surface it this way; checking the message avoids a driver-specific import.
+func isUniqueViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique constraint") ||
+		strings.Contains(msg, "duplicate key") ||
+		strings.Contains(msg, "unique failed")
 }
 
 // patientOfUser resolves the patient record owned by a pasien account.
@@ -237,17 +271,28 @@ func (h *Handlers) Register(c *fiber.Ctx) error {
 
 	hashed, _ := hashPassword(req.Password)
 	user := &model.User{Username: username, Email: req.Email, Password: hashed, FullName: req.FullName, Role: role, IsActive: true}
-	if err := h.db.Create(user).Error; err != nil {
+
+	// Create the account and its patient record in one transaction. Doing the
+	// two inserts separately meant a failure on the patient insert left a
+	// usable account with no patient behind it, and the compensating delete
+	// could itself fail.
+	tx := h.db.Begin()
+	if tx.Error != nil {
+		return c.Status(http.StatusInternalServerError).JSON(model.ApiResponse{Success: false, Message: "gagal memulai transaksi"})
+	}
+	if err := tx.Create(user).Error; err != nil {
+		tx.Rollback()
+		// A unique-constraint race is a duplicate registration, not a fault.
+		if isUniqueViolation(err) {
+			return c.Status(http.StatusConflict).JSON(model.ApiResponse{Success: false, Message: "email atau username sudah terdaftar"})
+		}
 		return c.Status(http.StatusInternalServerError).JSON(model.ApiResponse{Success: false, Message: "gagal simpan pengguna"})
 	}
 
 	if role == "pasien" {
 		nik := req.NIK
 		if nik == "" {
-			nik = "P" + strconv.FormatInt(time.Now().UnixNano(), 10)
-			if len(nik) > 16 {
-				nik = nik[:16]
-			}
+			nik = generatedNIK()
 		}
 		bd, _ := parseDate(req.BirthDate)
 		lmd, _ := parseDate(req.LMPDate)
@@ -259,11 +304,17 @@ func (h *Handlers) Register(c *fiber.Ctx) error {
 			LMPDate: toTimePtr(lmd), Status: "aktif",
 		}
 		refreshPregnancy(patient)
-		if err := h.db.Create(patient).Error; err != nil {
-			// Roll back the account so a retry with the same email still works.
-			h.db.Delete(user)
+		if err := tx.Create(patient).Error; err != nil {
+			tx.Rollback()
+			if isUniqueViolation(err) {
+				return c.Status(http.StatusConflict).JSON(model.ApiResponse{Success: false, Message: "NIK sudah terdaftar"})
+			}
 			return c.Status(http.StatusInternalServerError).JSON(model.ApiResponse{Success: false, Message: "gagal simpan data pasien"})
 		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(model.ApiResponse{Success: false, Message: "gagal menyimpan pendaftaran"})
 	}
 
 	return c.Status(http.StatusCreated).JSON(model.ApiResponse{Success: true, Message: "Pendaftaran berhasil", Data: h.userInfoFor(user)})

@@ -35,6 +35,12 @@ func (h *Handlers) GetPasien(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(model.ApiResponse{Success: false, Message: "id tidak valid"})
 	}
+	// Staff may read any patient; a pasien account only their own record.
+	// Without this gate any signed-in patient could enumerate ids and read
+	// every other patient's identity and medical history.
+	if !h.canAccessPatient(c, int64(id)) {
+		return c.Status(http.StatusForbidden).JSON(model.ApiResponse{Success: false, Message: "akses ditolak"})
+	}
 	var p model.Patient
 	if err := h.db.First(&p, id).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(model.ApiResponse{Success: false, Message: "pasien tidak ditemukan"})
