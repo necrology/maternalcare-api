@@ -93,12 +93,20 @@ def main() -> None:
 
     step(4, 'Building and uploading web bundle')
     standalone = os.path.join(WEB_DIR, '.next', 'standalone')
+    static_dir = os.path.join(WEB_DIR, '.next', 'static')
+    public_dir = os.path.join(WEB_DIR, 'public')
     if not os.path.isdir(standalone):
         print('  skipped: run `npm run build` in the web project first')
     else:
+        # `output: 'standalone'` copies only the server files. Next.js does not
+        # include the client chunks or public/ in that folder, so both must be
+        # added to the tarball explicitly or every asset request 404s.
         tarball = os.path.join(WEB_DIR, 'web-standalone.tar.gz')
         with tarfile.open(tarball, 'w:gz') as tar:
             tar.add(standalone, arcname='web')
+            tar.add(static_dir, arcname='web/.next/static')
+            if os.path.isdir(public_dir):
+                tar.add(public_dir, arcname='web/public')
         sftp = cli.open_sftp()
         sftp.put(tarball, '/tmp/web-standalone.tar.gz')
         sftp.close()
@@ -124,6 +132,19 @@ def main() -> None:
     ]:
         code, _ = run(f'curl -s -o /dev/null -w "%{{http_code}}" --max-time 8 "{url}"')
         print(f'  {label}: HTTP {code}')
+
+    # Every client chunk referenced by the login page must resolve, otherwise
+    # the page renders but never hydrates.
+    pages = run(
+        'page=$(curl -s --max-time 8 http://127.0.0.1:3010/auth/login); '
+        'echo "$page" | grep -o \'/_next/static/[^"\\ ]*\' | sort -u | '
+        'while read -r a; do '
+        'c=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "http://127.0.0.1:3010$a"); '
+        '[ "$c" = "200" ] || echo "MISSING $c $a"; '
+        'done; echo checked'
+    )[0]
+    bad = [line for line in pages.splitlines() if line.startswith('MISSING')]
+    print(f'  static assets: {"all 200" if not bad else "; ".join(bad)}')
 
     cli.close()
     print('\nDone.')
