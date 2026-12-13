@@ -24,7 +24,7 @@ type Patient struct {
 	UserID           *int64     `json:"user_id,omitempty" gorm:"column:user_id;index"`
 	NIK              string     `json:"nik" gorm:"column:nik;uniqueIndex;size:16;not null"`
 	FullName         string     `json:"full_name" gorm:"column:full_name;size:150;not null"`
-	BirthDate        time.Time  `json:"birth_date" gorm:"column:birth_date"`
+	BirthDate        *time.Time `json:"birth_date,omitempty" gorm:"column:birth_date"`
 	Phone            string     `json:"phone" gorm:"column:phone;size:20"`
 	Address          string     `json:"address" gorm:"column:address;size:500"`
 	EmergencyContact string     `json:"emergency_contact" gorm:"column:emergency_contact;size:150"`

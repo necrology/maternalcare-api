@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -214,14 +215,28 @@ func (h *Handlers) Register(c *fiber.Ctx) error {
 		role = "pasien"
 	}
 
+	// Check email uniqueness, and username only when one was supplied: legacy
+	// rows may carry an empty username, and `username=''` must not make every
+	// registration look like a duplicate.
 	var count int64
-	h.db.Model(&model.User{}).Where("email=? OR username=?", req.Email, req.Username).Count(&count)
+	q := h.db.Model(&model.User{}).Where("email=?", req.Email)
+	if req.Username != "" {
+		q = q.Or("username=?", req.Username)
+	}
+	q.Count(&count)
 	if count > 0 {
 		return c.Status(http.StatusConflict).JSON(model.ApiResponse{Success: false, Message: "email atau username sudah terdaftar"})
 	}
 
+	// The username column is NOT NULL with a unique constraint; derive one
+	// from the email local-part when the client (patient app) omits it.
+	username := req.Username
+	if username == "" {
+		username = strings.SplitN(req.Email, "@", 2)[0]
+	}
+
 	hashed, _ := hashPassword(req.Password)
-	user := &model.User{Username: req.Username, Email: req.Email, Password: hashed, FullName: req.FullName, Role: role, IsActive: true}
+	user := &model.User{Username: username, Email: req.Email, Password: hashed, FullName: req.FullName, Role: role, IsActive: true}
 	if err := h.db.Create(user).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(model.ApiResponse{Success: false, Message: "gagal simpan pengguna"})
 	}
@@ -237,7 +252,7 @@ func (h *Handlers) Register(c *fiber.Ctx) error {
 		bd, _ := parseDate(req.BirthDate)
 		lmd, _ := parseDate(req.LMPDate)
 		patient := &model.Patient{
-			UserID: &user.ID, NIK: nik, FullName: req.FullName, BirthDate: bd,
+			UserID: &user.ID, NIK: nik, FullName: req.FullName, BirthDate: toTimePtr(bd),
 			Phone: req.Phone, Address: req.Address,
 			EmergencyContact: req.EmergencyContact, EmergencyPhone: req.EmergencyPhone,
 			Gravida: req.Gravida, Para: req.Para, BloodType: req.BloodType,
@@ -330,7 +345,7 @@ func (h *Handlers) CreatePasien(c *fiber.Ctx) error {
 	bd, _ := parseDate(req.BirthDate)
 	lmd, _ := parseDate(req.LMPDate)
 	p := &model.Patient{
-		NIK: req.NIK, FullName: req.FullName, BirthDate: bd, Phone: req.Phone, Address: req.Address,
+		NIK: req.NIK, FullName: req.FullName, BirthDate: toTimePtr(bd), Phone: req.Phone, Address: req.Address,
 		EmergencyContact: req.EmergencyContact, EmergencyPhone: req.EmergencyPhone,
 		Gravida: req.Gravida, Para: req.Para, Hypertension: req.Hypertension, Diabetes: req.Diabetes,
 		BloodType: req.BloodType, LMPDate: toTimePtr(lmd), Status: "aktif",
@@ -366,7 +381,7 @@ func (h *Handlers) UpdatePasien(c *fiber.Ctx) error {
 	}
 	if v := req.BirthDate; v != nil && *v != "" {
 		bd, _ := parseDate(*v)
-		p.BirthDate = bd
+		p.BirthDate = toTimePtr(bd)
 	}
 	if v := req.Phone; v != nil {
 		p.Phone = *v
